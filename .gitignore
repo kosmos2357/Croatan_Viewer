@@ -13,3 +13,5 @@ wheels/
 # Additional map data
 *.gpkg
 *.tif
+*.gpkg-wal
+*.gpkg-shm
