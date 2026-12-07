@@ -19,7 +19,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 
-GPKG_PATH = RAW_DIR / "croatan_clean.gpkg"
 DB_PATH = PROCESSED_DIR / "croatan.duckdb"
 TREEMAP_BOUNDS_PATH = PROCESSED_DIR / "treemap_bounds.json"
 TREEMAP_PNG_PATH = PROCESSED_DIR / "treemap_zones.png"
@@ -58,16 +57,18 @@ def get_db():
 
 @st.cache_data
 def load_vector_layers():
-    boundary = gpd.read_file(GPKG_PATH, layer="forest_boundary").to_crs(epsg=4326)
-    trails = gpd.read_file(GPKG_PATH, layer="usfs_trails").to_crs(epsg=4326)
-    rec_sites = gpd.read_file(GPKG_PATH, layer="rec_sites").to_crs(epsg=4326)
+    con = get_db()
+    def read_table(name):
+        df = con.execute(f"SELECT * EXCLUDE (geom), ST_AsText(geom) AS wkt FROM {name};").df()
+        gdf = gpd.GeoDataFrame(df.drop(columns=["wkt"]), geometry=gpd.GeoSeries.from_wkt(df["wkt"]), crs="EPSG:4326")
+        return gdf
 
-    reforest = gpd.read_file(GPKG_PATH, layer="silv_reforestation").to_crs(epsg=32119)
-    reforest["geometry"] = reforest.geometry.simplify(tolerance=5.0)
-    reforest = reforest.to_crs(epsg=4326)
-
-    return boundary, trails, rec_sites, reforest
-
+    return (
+        read_table("forest_boundary"),
+        read_table("usfs_trails"),
+        read_table("rec_sites"),
+        read_table("silv_reforestation"),
+    )
 
 @st.cache_data
 def load_observations():
