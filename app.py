@@ -60,12 +60,6 @@ def get_db():
 
 
 # --- Cached Resources & Data Loaders ---
-@st.cache_resource
-def get_db():
-    con = duckdb.connect(str(DB_PATH), read_only=True)
-    con.execute("LOAD spatial;")
-    return con
-
 
 @st.cache_data
 def load_vector_layers():
