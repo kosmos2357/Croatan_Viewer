@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
 
+import duckdb
 import folium
 from folium.plugins import MarkerCluster
 import geopandas as gpd
 import pandas as pd
-from shapely.geometry import Point
 import streamlit as st
 from streamlit_folium import st_folium
 
@@ -20,10 +20,9 @@ RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 
 GPKG_PATH = RAW_DIR / "croatan_clean.gpkg"
-PARQUET_PATH = PROCESSED_DIR / "croatan_obs.parquet"
+DB_PATH = PROCESSED_DIR / "croatan.duckdb"
 TREEMAP_BOUNDS_PATH = PROCESSED_DIR / "treemap_bounds.json"
 TREEMAP_PNG_PATH = PROCESSED_DIR / "treemap_zones.png"
-TREEMAP_ZONES_PATH = PROCESSED_DIR / "treemap_zones_web.geojson"
 
 TAXON_COLORS = {
     "Plantae": "green",
@@ -49,24 +48,37 @@ TREE_GENERA = (
 )
 
 
-# --- Cached Data Loaders ---
+# --- Cached Resources & Data Loaders ---
+@st.cache_resource
+def get_db():
+    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con.execute("LOAD spatial;")
+    return con
+
+
 @st.cache_data
-def load_spatial_data():
+def load_vector_layers():
     boundary = gpd.read_file(GPKG_PATH, layer="forest_boundary").to_crs(epsg=4326)
     trails = gpd.read_file(GPKG_PATH, layer="usfs_trails").to_crs(epsg=4326)
     rec_sites = gpd.read_file(GPKG_PATH, layer="rec_sites").to_crs(epsg=4326)
-    obs = gpd.read_parquet(PARQUET_PATH).to_crs(epsg=4326)
 
     reforest = gpd.read_file(GPKG_PATH, layer="silv_reforestation").to_crs(epsg=32119)
     reforest["geometry"] = reforest.geometry.simplify(tolerance=5.0)
     reforest = reforest.to_crs(epsg=4326)
 
-    return boundary, trails, rec_sites, obs, reforest
+    return boundary, trails, rec_sites, reforest
 
 
 @st.cache_data
-def load_zone_lookup():
-    return gpd.read_file(TREEMAP_ZONES_PATH)[["DN", "forest_type", "geometry"]]
+def load_observations():
+    con = get_db()
+    return con.execute("""
+        SELECT
+            * EXCLUDE (geom),
+            ST_X(geom) AS lng,
+            ST_Y(geom) AS lat
+        FROM observations;
+    """).df()
 
 
 @st.cache_data
@@ -75,25 +87,29 @@ def load_treemap_bounds():
         return json.load(f)
 
 
-boundary_gdf, trails_gdf, rec_gdf, obs_gdf, reforest_gdf = load_spatial_data()
-zone_lookup = load_zone_lookup()
+con = get_db()
+boundary_gdf, trails_gdf, rec_gdf, reforest_gdf = load_vector_layers()
+obs_df = load_observations()
 tree_bounds = load_treemap_bounds()
 
 
 # --- Sidebar Controls ---
 st.sidebar.header("Filter Observations")
 
-all_taxa = sorted(obs_gdf["iconic_taxon"].dropna().unique().tolist())
+all_taxa = sorted(obs_df["iconic_taxon"].dropna().unique().tolist())
 selected_taxa = st.sidebar.multiselect(
     "Taxonomic Group",
     options=all_taxa,
     default=all_taxa,
 )
 
-trail_options = ["All Trails"] + sorted(obs_gdf["trail_name"].dropna().unique().tolist())
+forest_options = ["All Forest Types"] + sorted(obs_df["forest_type"].dropna().unique().tolist())
+selected_forest = st.sidebar.selectbox("FIA Forest Habitat", options=forest_options)
+
+trail_options = ["All Trails"] + sorted(obs_df["trail_name"].dropna().unique().tolist())
 selected_trail = st.sidebar.selectbox("Nearest Trail Corridor", options=trail_options)
 
-max_trail_dist = int(obs_gdf["dist_to_trail_m"].max()) if not obs_gdf.empty else 2000
+max_trail_dist = int(obs_df["dist_to_trail_m"].max()) if not obs_df.empty else 2000
 dist_limit = st.sidebar.slider(
     "Max Distance from Trail (meters)",
     min_value=0,
@@ -109,10 +125,13 @@ cluster_markers = st.sidebar.checkbox("Cluster Observation Markers", value=True)
 
 
 # --- Apply Filters ---
-filtered = obs_gdf[
-    (obs_gdf["iconic_taxon"].isin(selected_taxa))
-    & (obs_gdf["dist_to_trail_m"] <= dist_limit)
+filtered = obs_df[
+    (obs_df["iconic_taxon"].isin(selected_taxa))
+    & (obs_df["dist_to_trail_m"] <= dist_limit)
 ].copy()
+
+if selected_forest != "All Forest Types":
+    filtered = filtered[filtered["forest_type"] == selected_forest]
 
 if selected_trail != "All Trails":
     filtered = filtered[filtered["trail_name"] == selected_trail]
@@ -124,7 +143,7 @@ if trees_only:
 # --- Header & KPI Metrics ---
 st.title("Croatan National Forest — Biodiversity & Trail Explorer")
 st.caption(
-    "Authoritative USFS EDW boundaries, trails, and recreation sites joined with research-grade iNaturalist sightings."
+    "Authoritative USFS EDW boundaries, trails, and TreeMap forest zones joined with iNaturalist sightings in DuckDB."
 )
 
 col1, col2, col3, col4 = st.columns(4)
@@ -132,8 +151,8 @@ col1.metric("Filtered Sightings", f"{len(filtered):,}")
 col2.metric("Unique Species", f"{filtered['scientific_name'].nunique():,}")
 median_dist = f"{filtered['dist_to_trail_m'].median():.1f} m" if not filtered.empty else "—"
 col3.metric("Median Dist. to Trail", median_dist)
-top_trail = filtered["trail_name"].mode()[0] if not filtered.empty else "—"
-col4.metric("Top Trail in View", top_trail)
+top_habitat = filtered["forest_type"].mode()[0] if not filtered.empty else "—"
+col4.metric("Top Forest Habitat", top_habitat)
 
 
 # --- Build Folium Map ---
@@ -149,7 +168,6 @@ m = folium.Map(
 )
 m.fit_bounds([[miny, minx], [maxy, maxx]])
 
-# Basemaps (add default basemap last so it renders active on load)
 folium.TileLayer(
     tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attr="Esri",
@@ -269,22 +287,22 @@ for _, row in filtered.iterrows():
         <b>{row['common_name']}</b><br>
         <i>{row['scientific_name']}</i><br>
         <b>Group:</b> {row['iconic_taxon']}<br>
+        <b>Habitat:</b> {row['forest_type']}<br>
         <b>Nearest Trail:</b> {row['trail_name']} ({row['dist_to_trail_m']} m)<br>
-        <b>Nearest Rec Site:</b> {row['nearest_rec_site']} ({row['dist_to_rec_site_m']} m)<br>
         <b>Date:</b> {row['observed_on']}<br>
         {photo_html}
         {link_html}
     </div>
     """
     folium.CircleMarker(
-        location=[row.geometry.y, row.geometry.x],
+        location=[row["lat"], row["lng"]],
         radius=5,
         color=color,
         fill=True,
         fill_color=color,
         fill_opacity=0.8,
         popup=folium.Popup(popup_html, max_width=220),
-        tooltip=f"{row['common_name']} ({row['dist_to_trail_m']} m from {row['trail_name']})",
+        tooltip=f"{row['common_name']} ({row['forest_type']})",
     ).add_to(obs_target)
 
 folium.LayerControl().add_to(m)
@@ -296,15 +314,23 @@ map_data = st_folium(
     returned_objects=["last_clicked"],
 )
 
-# --- Sidebar Click Inspection ---
+# --- Sidebar Click Inspection (DuckDB R-Tree Lookup) ---
 if map_data and map_data.get("last_clicked"):
     lat = map_data["last_clicked"]["lat"]
     lng = map_data["last_clicked"]["lng"]
-    match = zone_lookup[zone_lookup.contains(Point(lng, lat))]
-    if not match.empty:
-        row = match.iloc[0]
+    match = con.execute("""
+        SELECT forest_type, fia_code, acres
+        FROM forest_stands
+        WHERE ST_Contains(geom, ST_Point(?, ?))
+        LIMIT 1;
+    """, [lng, lat]).fetchone()
+
+    if match:
+        ftype, code, acres = match
         st.sidebar.success(
-            f"**Forest Type:** {row['forest_type']} (FIA {row['DN']})\n\nCoords: `{lat:.5f}, {lng:.5f}`"
+            f"**Forest Type:** {ftype} (FIA {code})\n\n"
+            f"- **Stand Area:** {acres:,} acres\n"
+            f"- **Coords:** `{lat:.5f}, {lng:.5f}`"
         )
     else:
         st.sidebar.info(f"Open water / non-forested area (`{lat:.5f}, {lng:.5f}`)")
@@ -314,9 +340,9 @@ if map_data and map_data.get("last_clicked"):
 left_col, right_col = st.columns(2)
 
 with left_col:
-    st.subheader("Sightings by Trail Corridor")
+    st.subheader("Sightings by Forest Habitat")
     if not filtered.empty:
-        st.bar_chart(filtered["trail_name"].value_counts().head(10))
+        st.bar_chart(filtered["forest_type"].value_counts().head(10))
 
 with right_col:
     st.subheader("Sightings by Taxonomic Group")
@@ -329,10 +355,9 @@ display_cols = [
     "common_name",
     "scientific_name",
     "iconic_taxon",
+    "forest_type",
     "trail_name",
     "dist_to_trail_m",
-    "nearest_rec_site",
-    "dist_to_rec_site_m",
 ]
 st.dataframe(
     filtered[display_cols].sort_values(by="observed_on", ascending=False),

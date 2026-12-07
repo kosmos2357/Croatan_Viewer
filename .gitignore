@@ -15,3 +15,7 @@ wheels/
 *.tif
 *.gpkg-wal
 *.gpkg-shm
+
+*.duckdb
+*.duckdb.wal
+!data/processed/croatan.duckdb
