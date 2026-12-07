@@ -47,6 +47,18 @@ TREE_GENERA = (
 )
 
 
+# --- Get Duck Dbs Spatial Extension
+@st.cache_resource
+def get_db():
+    # Download the spatial extension into the container's user cache on first boot
+    with duckdb.connect(":memory:") as tmp:
+        tmp.execute("INSTALL spatial;")
+
+    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con.execute("LOAD spatial;")
+    return con
+
+
 # --- Cached Resources & Data Loaders ---
 @st.cache_resource
 def get_db():
