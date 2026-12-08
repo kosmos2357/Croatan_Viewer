@@ -165,6 +165,35 @@ top_habitat = filtered["forest_type"].mode()[0] if not filtered.empty else "—"
 col4.metric("Top Forest Habitat", top_habitat)
 
 
+
+
+def get_rec_site_style(row):
+    """Map USFS recreation site names/types to distinct Folium FontAwesome icons."""
+    # Combine all string fields on the row (name, marker activity, site type, etc.)
+    text = " ".join(
+        str(val).lower()
+        for col, val in row.items()
+        if col != "geometry" and val is not None
+    )
+
+    if any(k in text for k in ["boat", "ramp", "launch", "canoe", "kayak", "watercraft"]):
+        return ("blue", "anchor", "Boat Ramp / Launch")
+    if any(k in text for k in ["trailhead", "trail", "hiking", "horse"]):
+        return ("orange", "map-signs", "Trailhead")
+    if any(k in text for k in ["picnic", "day use"]):
+        return ("green", "cutlery", "Picnic / Day-Use Site")
+    if any(k in text for k in ["camp", "tent", "rv"]):
+        return ("darkred", "fire", "Campground")
+    if any(k in text for k in ["fish", "pier"]):
+        return ("cadetblue", "fish", "Fishing Access")
+    if any(k in text for k in ["overlook", "view", "observation", "wildlife", "interpretive"]):
+        return ("purple", "binoculars", "Observation / Scenic Site")
+    if any(k in text for k in ["hunt", "range", "target"]):
+        return ("gray", "crosshairs", "Hunting / Range Access")
+
+    return ("darkgreen", "tree", "Recreation Site")
+
+
 # --- Build Folium Map ---
 minx, miny, maxx, maxy = boundary_gdf.total_bounds
 center_lat = (miny + maxy) / 2
@@ -277,18 +306,31 @@ if show_rec_sites and not rec_gdf.empty:
     )
     rec_type_col = "sitetype" if "sitetype" in rec_gdf.columns else None
 
-    for _, row in rec_gdf.iterrows():
-        if row.geometry is None:
-            continue
-        site_label = str(row.get(rec_name_col, "USFS Site"))
-        site_type = str(row.get(rec_type_col, "Recreation Site")) if rec_type_col else "Recreation Site"
-        folium.Marker(
-            location=[row.geometry.y, row.geometry.x],
-            tooltip=f"{site_label} ({site_type})",
-            icon=folium.Icon(color="darkblue", icon="tree-conifer", prefix="glyphicon"),
-        ).add_to(rec_layer)
-    rec_layer.add_to(m)
+    rec_group = folium.FeatureGroup(name="Recreation Sites & Trailheads", show=True)
 
+    for _, row in rec_gdf.iterrows():
+        if row.geometry is None or row.geometry.is_empty:
+            continue
+
+        color, icon_name, category = get_rec_site_style(row)
+        site_name = (
+            row.get("RECAREANAME")
+            or row.get("SITE_NAME")
+            or row.get("name")
+            or "USFS Recreation Site"
+        )
+
+        # Use representative_point() in case any rec site is stored as a small polygon
+        pt = row.geometry.representative_point()
+
+        folium.Marker(
+            location=[pt.y, pt.x],
+            popup=folium.Popup(f"<b>{site_name}</b><br><i>{category}</i>", max_width=240),
+            tooltip=f"{site_name} ({category})",
+            icon=folium.Icon(color=color, icon=icon_name, prefix="fa"),
+        ).add_to(rec_group)
+
+    rec_group.add_to(m)
 # 6. iNaturalist Sightings
 obs_target = (
     MarkerCluster(name="iNaturalist Observations").add_to(m)
