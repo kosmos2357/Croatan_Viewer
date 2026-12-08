@@ -9,6 +9,7 @@ dependencies = [
     "folium>=1.0.0",
     "geopandas>=1.2.0",
     "matplotlib>=3.11.2",
+    "networkx>=3.7",
     "pyarrow>=26.0.1",
     "pyogrio>=0.13.0",
     "requests>=2.34.2",

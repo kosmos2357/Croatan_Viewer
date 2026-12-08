@@ -23,6 +23,9 @@ DB_PATH = PROCESSED_DIR / "croatan.duckdb"
 TREEMAP_BOUNDS_PATH = PROCESSED_DIR / "treemap_bounds.json"
 TREEMAP_PNG_PATH = PROCESSED_DIR / "treemap_zones.png"
 
+NET_BOUNDS_PATH = PROCESSED_DIR / "habitat_network_bounds.json"
+NET_PNG_PATH = PROCESSED_DIR / "habitat_network.png"
+
 TAXON_COLORS = {
     "Plantae": "green",
     "Aves": "blue",
@@ -200,6 +203,22 @@ folium.raster_layers.ImageOverlay(
     interactive=False,
 ).add_to(m)
 
+
+#1.5 Add connectivity overlay
+with open(NET_BOUNDS_PATH, encoding="utf-8") as f:
+    net_bounds = json.load(f)
+
+folium.raster_layers.ImageOverlay(
+    image=str(NET_PNG_PATH),
+    bounds=net_bounds,
+    opacity=0.85,
+    name="Habitat Connectivity Web (300m)",
+    interactive=False,
+    show=True,
+).add_to(m)
+
+
+
 # 2. Forest Proclamation Boundary
 folium.GeoJson(
     boundary_gdf,
@@ -325,20 +344,32 @@ map_data = st_folium(
 if map_data and map_data.get("last_clicked"):
     lat = map_data["last_clicked"]["lat"]
     lng = map_data["last_clicked"]["lng"]
+
+
     match = con.execute("""
-        SELECT forest_type, fia_code, acres
-        FROM forest_stands
-        WHERE ST_Contains(geom, ST_Point(?, ?))
-        LIMIT 1;
-    """, [lng, lat]).fetchone()
+            SELECT
+                s.forest_type,
+                s.fia_code,
+                s.acres,
+                COALESCE(c.connections, 0) AS connections,
+                COALESCE(c.corridor_size, 1) AS corridor_size
+            FROM forest_stands s
+            LEFT JOIN stand_connectivity c USING (stand_id)
+            WHERE ST_Contains(s.geom, ST_Point(?, ?))
+            LIMIT 1;
+        """, [lng, lat]).fetchone()
 
     if match:
-        ftype, code, acres = match
-        st.sidebar.success(
-            f"**Forest Type:** {ftype} (FIA {code})\n\n"
-            f"- **Stand Area:** {acres:,} acres\n"
-            f"- **Coords:** `{lat:.5f}, {lng:.5f}`"
-        )
+            ftype, code, acres, conns, csize = match
+            st.sidebar.success(
+                f"**Forest Type:** {ftype} (FIA {code})\n\n"
+                f"- **Stand Area:** {acres:,} acres\n"
+                f"- **Direct Links (≤300m):** {conns} stands\n"
+                f"- **Connected Corridor:** {csize} stands\n"
+                f"- **Coords:** `{lat:.5f}, {lng:.5f}`"
+            )
+
+
     else:
         st.sidebar.info(f"Open water / non-forested area (`{lat:.5f}, {lng:.5f}`)")
 
