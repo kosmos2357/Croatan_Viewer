@@ -6,3 +6,7 @@
 
 ### Link to Demo Site
 https://croatanviewer-9hzhbkaqwtqxw8hzpjrlff.streamlit.app/
+
+### Screenshots
+![Treemap](data/processed/treemap_zones.png)
+![Connectivity](data/processed/habitat_network.png)
