@@ -373,6 +373,119 @@ for _, row in filtered.iterrows():
         tooltip=f"{row['common_name']} ({row['forest_type']})",
     ).add_to(obs_target)
 
+#SHow map labels water, county, etc
+tables = {r[0] for r in con.execute("SHOW TABLES;").fetchall()}
+
+# 1. Towns & Highways Reference Labels (CartoDB transparent overlay)
+folium.TileLayer(
+    tiles="https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png",
+    attr="&copy; CartoDB",
+    name="Towns & Highway Labels",
+    overlay=True,
+    control=True,
+    show=True,
+).add_to(m)
+
+# 2. County Borders (Craven, Carteret, Jones)
+if "county_borders" in tables:
+    county_df = con.execute("SELECT NAME, ST_AsText(geom) AS wkt FROM county_borders;").df()
+    county_gdf = gpd.GeoDataFrame(
+        county_df[["NAME"]],
+        geometry=gpd.GeoSeries.from_wkt(county_df["wkt"]),
+        crs="EPSG:4326",
+    )
+    folium.GeoJson(
+        county_gdf,
+        name="County Borders",
+        style_function=lambda _: {
+            "fillColor": "none",
+            "color": "#f8fafc",
+            "weight": 1.6,
+            "dashArray": "6, 4",
+            "opacity": 0.75,
+        },
+        tooltip=folium.GeoJsonTooltip(fields=["NAME"], aliases=["County:"]),
+    ).add_to(m)
+
+# 3. USFS Designated Wilderness Areas
+if "wilderness_areas" in tables:
+    wild_group = folium.FeatureGroup(name="USFS Wilderness Areas", show=True)
+    wild_df = con.execute(
+        "SELECT WILDERNESSNAME, GIS_ACRES, label_lat, label_lng, ST_AsText(geom) AS wkt FROM wilderness_areas;"
+    ).df()
+    wild_gdf = gpd.GeoDataFrame(
+        wild_df.drop(columns=["wkt"]),
+        geometry=gpd.GeoSeries.from_wkt(wild_df["wkt"]),
+        crs="EPSG:4326",
+    )
+    folium.GeoJson(
+        wild_gdf,
+        style_function=lambda _: {
+            "fillColor": "#15803d",
+            "fillOpacity": 0.14,
+            "color": "#4ade80",
+            "weight": 1.8,
+        },
+        tooltip=folium.GeoJsonTooltip(
+            fields=["WILDERNESSNAME", "GIS_ACRES"],
+            aliases=["Wilderness:", "USFS Acres:"],
+        ),
+    ).add_to(wild_group)
+
+    for _, row in wild_df.iterrows():
+        short_name = row["WILDERNESSNAME"].replace(" Wilderness", "").upper()
+        html = f"""
+        <div style="
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            color: #bbf7d0;
+            text-align: center;
+            white-space: nowrap;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.95);
+        ">{short_name}<br>WILDERNESS</div>
+        """
+        folium.Marker(
+            location=[row["label_lat"], row["label_lng"]],
+            icon=folium.DivIcon(html=html, icon_size=(0, 0), icon_anchor=(0, 0)),
+        ).add_to(wild_group)
+
+    wild_group.add_to(m)
+
+# 4. USGS NHD Water Body Labels
+if "water_labels" in tables:
+    water_group = folium.FeatureGroup(name="Water Body Labels", show=True)
+    water_df = con.execute("SELECT name, area_sqkm, lat, lng FROM water_labels;").df()
+
+    for _, row in water_df.iterrows():
+        font_px = 13 if row["area_sqkm"] >= 1.5 else 11
+        html = f"""
+        <div style="
+            font-size: {font_px}px;
+            font-weight: 700;
+            font-style: italic;
+            color: #1d4ed8;
+            white-space: nowrap;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            text-shadow:
+                -1px -1px 0 rgba(255,255,255,0.9),
+                 1px -1px 0 rgba(255,255,255,0.9),
+                -1px  1px 0 rgba(255,255,255,0.9),
+                 1px  1px 0 rgba(255,255,255,0.9);
+        ">{row['name']}</div>
+        """
+        folium.Marker(
+            location=[row["lat"], row["lng"]],
+            icon=folium.DivIcon(html=html, icon_size=(0, 0), icon_anchor=(0, 0)),
+        ).add_to(water_group)
+
+    water_group.add_to(m)
+
+
+
 folium.LayerControl().add_to(m)
 
 map_data = st_folium(
