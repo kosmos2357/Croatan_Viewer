@@ -244,6 +244,21 @@ folium.raster_layers.ImageOverlay(
 ).add_to(m)
 
 
+
+#1.25 Add height map overlay
+CANOPY_PNG_PATH = PROCESSED_DIR / "canopy_height.png"
+
+if CANOPY_PNG_PATH.exists():
+    folium.raster_layers.ImageOverlay(
+        image=str(CANOPY_PNG_PATH),
+        bounds=tree_bounds,
+        opacity=0.65,
+        name="Canopy Stand Height (ft)",
+        interactive=False,
+        show=False,
+    ).add_to(m)
+
+
 #1.5 Add connectivity overlay
 with open(NET_BOUNDS_PATH, encoding="utf-8") as f:
     net_bounds = json.load(f)
@@ -535,31 +550,37 @@ if map_data and map_data.get("last_clicked"):
     lat = map_data["last_clicked"]["lat"]
     lng = map_data["last_clicked"]["lng"]
 
-
+    # in
     match = con.execute("""
-            SELECT
-                s.forest_type,
-                s.fia_code,
-                s.acres,
-                COALESCE(c.connections, 0) AS connections,
-                COALESCE(c.corridor_size, 1) AS corridor_size
-            FROM forest_stands s
-            LEFT JOIN stand_connectivity c USING (stand_id)
-            WHERE ST_Contains(s.geom, ST_Point(?, ?))
-            LIMIT 1;
-        """, [lng, lat]).fetchone()
+        SELECT
+            s.forest_type,
+            s.fia_code,
+            s.acres,
+            COALESCE(c.connections, 0) AS connections,
+            COALESCE(c.corridor_size, 1) AS corridor_size,
+            st.mean_height_ft,
+            st.mean_canopy_pct
+        FROM forest_stands s
+        LEFT JOIN stand_connectivity c USING (stand_id)
+        LEFT JOIN stand_structure st USING (stand_id)
+        WHERE ST_Contains(s.geom, ST_Point(?, ?))
+        LIMIT 1;
+    """, [lng, lat]).fetchone()
 
     if match:
-            ftype, code, acres, conns, csize = match
-            st.sidebar.success(
-                f"**Forest Type:** {ftype} (FIA {code})\n\n"
-                f"- **Stand Area:** {acres:,} acres\n"
-                f"- **Direct Links (≤300m):** {conns} stands\n"
-                f"- **Connected Corridor:** {csize} stands\n"
-                f"- **Coords:** `{lat:.5f}, {lng:.5f}`"
-            )
-
-
+        ftype, code, acres, conns, csize, ht_ft, cov_pct = match
+        ht_str = f"{ht_ft:.1f} ft" if ht_ft is not None else "—"
+        cov_str = f"{cov_pct:.1f}%" if cov_pct is not None else "—"
+        st.sidebar.success(
+            f"**Forest Type:** {ftype} (FIA {code})\n\n"
+            f"- **Stand Area:** {acres:,} acres\n"
+            f"- **Mean Stand Height:** {ht_str}\n"
+            f"- **Mean Canopy Cover:** {cov_str}\n"
+            f"- **Direct Links (≤300m):** {conns} stands\n"
+            f"- **Connected Corridor:** {csize} stands\n"
+            f"- **Coords:** `{lat:.5f}, {lng:.5f}`"
+        )
+    #in-end
     else:
         st.sidebar.info(f"Open water / non-forested area (`{lat:.5f}, {lng:.5f}`)")
 
