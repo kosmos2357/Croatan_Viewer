@@ -217,10 +217,21 @@ folium.TileLayer(
 ).add_to(m)
 
 folium.TileLayer(
-    tiles="CartoDB positron",
-    name="CartoDB Positron (Light)",
+    tiles="https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    attr="Esri",
+    name="Esri Light Gray Canvas",
+    max_native_zoom=16,
     max_zoom=17,
     show=True,
+).add_to(m)
+
+folium.TileLayer(
+    tiles="https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    attr="Esri",
+    name="Esri Dark Gray Canvas",
+    max_native_zoom=16,
+    max_zoom=17,
+    show=False,
 ).add_to(m)
 
 # 1. TreeMap Forest Zones Raster Overlay
@@ -253,7 +264,7 @@ folium.GeoJson(
     boundary_gdf,
     name="Croatan Forest Boundary",
     style_function=lambda _: {
-        "color": "#1b4332",
+        "color": "#ff0000",
         "weight": 2.5,
         "fillColor": "#2d6a4f",
         "fillOpacity": 0.05,
@@ -376,15 +387,39 @@ for _, row in filtered.iterrows():
 #SHow map labels water, county, etc
 tables = {r[0] for r in con.execute("SHOW TABLES;").fetchall()}
 
-# 1. Towns & Highways Reference Labels (CartoDB transparent overlay)
+# 1. Towns & Highways Reference Labels (Esri Transparent Reference Overlays — No API Key)
+
+# Create a pane above ImageOverlays (400) and below Markers (600)
+folium.map.CustomPane("reference_labels", z_index=450, pointer_events=False).add_to(m)
+
+CROATAN_TILE_BOUNDS = [[34.70, -77.30], [35.10, -76.70]]
+
 folium.TileLayer(
-    tiles="https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png",
-    attr="&copy; CartoDB",
-    name="Towns & Highway Labels",
+    tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    attr="Esri",
+    name="Towns & Place Labels",
     overlay=True,
     control=True,
+    pane="reference_labels",
+    bounds=CROATAN_TILE_BOUNDS,
+    max_native_zoom=17,
+    max_zoom=17,
     show=True,
 ).add_to(m)
+
+folium.TileLayer(
+    tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+    attr="Esri",
+    name="Highways & Roads",
+    overlay=True,
+    control=True,
+    pane="reference_labels",
+    bounds=CROATAN_TILE_BOUNDS,
+    max_native_zoom=17,
+    max_zoom=17,
+    show=True,
+).add_to(m)
+
 
 # 2. County Borders (Craven, Carteret, Jones)
 if "county_borders" in tables:

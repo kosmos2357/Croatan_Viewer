@@ -138,7 +138,7 @@ def main():
                                        ST_GeomFromText(wkt),
                                        ST_MakeEnvelope(-77.22, 34.77, -76.77, 35.02)
                                    ),
-                                   0.0005
+                                   0.00005
                                ) AS geom
                         FROM df;
                     """)
