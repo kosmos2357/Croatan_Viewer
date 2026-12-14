@@ -18,8 +18,7 @@ An interactive web-GIS application built with **Python, DuckDB Spatial, GeoPanda
 | FIA Forest Type Zones | Canopy Stand Height (`STANDHT`) | 300m Habitat Connectivity Web |
 | :---: | :---: | :---: |
 | ![FIA Forest Type Zones](data/processed/treemap_zones.png) | ![Canopy Stand Height](data/processed/canopy_height.png) | ![300m Habitat Connectivity Web](data/processed/habitat_network.png) |
-| *USFS TreeMap forest type classification clipped to Croatan's proclamation boundary.* | *Reprojec
-
+| *USFS TreeMap forest type classification clipped to Croatan's proclamation boundary.* | *Reprojected 30m `STANDHT` raster gradient (`0–100+ ft`) used for stand-level zonal means.* | *Graph-based structural connectivity modeling stand-to-stand links within 300 meters.* |
 
 ---
 
@@ -40,7 +39,7 @@ app.py (Streamlit + Folium)    ──► Cached vector/raster layers, custom z-i
 
 ```
 ---
-## Screenshots
+## Full Size Screenshots
 ![Treemap](data/processed/treemap_zones.png)
 ![Connectivity](data/processed/habitat_network.png)
 ![Height_Map](data/processed/canopy_height.png)
