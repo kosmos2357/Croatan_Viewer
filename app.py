@@ -8,6 +8,7 @@ import geopandas as gpd
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
+from folium.plugins import Fullscreen
 
 # --- Page Config & Paths ---
 st.set_page_config(
@@ -96,6 +97,44 @@ def load_treemap_bounds():
     with open(TREEMAP_BOUNDS_PATH, encoding="utf-8") as f:
         return json.load(f)
 
+
+#HOver glow feat
+import json
+
+@st.cache_data
+def load_stand_hover_geojson(db_path: str) -> dict:
+    con = duckdb.connect(db_path, read_only=True)
+    con.execute("INSTALL spatial; LOAD spatial;")
+    rows = con.execute("""
+        SELECT
+            s.stand_id,
+            s.forest_type,
+            s.acres,
+            ROUND(st.mean_height_ft, 1) AS mean_height_ft,
+            ROUND(st.mean_canopy_pct, 1) AS mean_canopy_pct,
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(s.geom, 0.0001)) AS geojson
+        FROM forest_stands s
+        LEFT JOIN stand_structure st USING (stand_id)
+        WHERE s.acres >= 1;
+    """).fetchall()
+    con.close()
+
+    features = []
+    for sid, ftype, acres, ht, cov, gj in rows:
+        if not gj:
+            continue
+        features.append({
+            "type": "Feature",
+            "geometry": json.loads(gj),
+            "properties": {
+                "stand_id": sid,
+                "forest_type": ftype,
+                "acres": round(acres, 1),
+                "height": f"{ht} ft" if ht is not None else "—",
+                "canopy": f"{cov}%" if cov is not None else "—",
+            },
+        })
+    return {"type": "FeatureCollection", "features": features}
 
 con = get_db()
 boundary_gdf, trails_gdf, rec_gdf, reforest_gdf = load_vector_layers()
@@ -199,12 +238,22 @@ minx, miny, maxx, maxy = boundary_gdf.total_bounds
 center_lat = (miny + maxy) / 2
 center_lon = (minx + maxx) / 2
 
+
 m = folium.Map(
-    location=[center_lat, center_lon],
+    location=[34.9, -76.95],
     zoom_start=11,
-    max_zoom=17,
+    min_zoom=9,
+    max_bounds=True,
+    min_lat=34.55,
+    max_lat=35.25,
+    min_lon=-77.45,
+    max_lon=-76.55,
     tiles=None,
+    control_scale=True,
+    prefer_canvas=True,
 )
+Fullscreen(position="topleft").add_to(m)
+
 m.fit_bounds([[miny, minx], [maxy, maxx]])
 
 folium.TileLayer(
@@ -213,7 +262,7 @@ folium.TileLayer(
     name="Satellite Imagery",
     max_native_zoom=17,
     max_zoom=17,
-    show=False,
+    show=True,
 ).add_to(m)
 
 folium.TileLayer(
@@ -222,7 +271,7 @@ folium.TileLayer(
     name="Esri Light Gray Canvas",
     max_native_zoom=16,
     max_zoom=17,
-    show=True,
+    show=False,
 ).add_to(m)
 
 folium.TileLayer(
@@ -269,7 +318,7 @@ folium.raster_layers.ImageOverlay(
     opacity=0.85,
     name="Habitat Connectivity Web (300m)",
     interactive=False,
-    show=True,
+    show=False,
 ).add_to(m)
 
 
@@ -284,6 +333,7 @@ folium.GeoJson(
         "fillColor": "#2d6a4f",
         "fillOpacity": 0.05,
     },
+    show=False,
 ).add_to(m)
 
 # 3. USFS Reforestation Stands
@@ -419,7 +469,7 @@ folium.TileLayer(
     bounds=CROATAN_TILE_BOUNDS,
     max_native_zoom=17,
     max_zoom=17,
-    show=True,
+    show=False,
 ).add_to(m)
 
 folium.TileLayer(
@@ -432,7 +482,7 @@ folium.TileLayer(
     bounds=CROATAN_TILE_BOUNDS,
     max_native_zoom=17,
     max_zoom=17,
-    show=True,
+    show=False,
 ).add_to(m)
 
 
@@ -454,6 +504,7 @@ if "county_borders" in tables:
             "dashArray": "6, 4",
             "opacity": 0.75,
         },
+        show=False,
         tooltip=folium.GeoJsonTooltip(fields=["NAME"], aliases=["County:"]),
     ).add_to(m)
 
@@ -480,6 +531,7 @@ if "wilderness_areas" in tables:
             fields=["WILDERNESSNAME", "GIS_ACRES"],
             aliases=["Wilderness:", "USFS Acres:"],
         ),
+        show=False,
     ).add_to(wild_group)
 
     for _, row in wild_df.iterrows():
@@ -534,7 +586,33 @@ if "water_labels" in tables:
 
     water_group.add_to(m)
 
+#Hover glow features
+stand_geojson = load_stand_hover_geojson(str(DB_PATH))
 
+folium.GeoJson(
+    stand_geojson,
+    name="Stand Hover Outlines",
+    style_function=lambda _: {
+        "color": "#ffffff",
+        "weight": 0.4,
+        "opacity": 0.25,
+        "fillColor": "#000000",
+        "fillOpacity": 0.0,
+    },
+    highlight_function=lambda _: {
+        "color": "#00f5d4",
+        "weight": 3,
+        "opacity": 1.0,
+        "fillColor": "#00f5d4",
+        "fillOpacity": 0.16,
+    },
+    tooltip=folium.GeoJsonTooltip(
+        fields=["forest_type", "acres", "height", "canopy"],
+        aliases=["Forest Type:", "Area (ac):", "Mean Height:", "Canopy Cover:"],
+        sticky=False,
+    ),
+    show=True,
+).add_to(m)
 
 folium.LayerControl().add_to(m)
 
