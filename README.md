@@ -9,16 +9,8 @@ An interactive web-GIS application built with **Python, DuckDB Spatial, GeoPanda
 2. uv run streamlit run app.py
 
 ---
-
 ## Link to Demo Site
-**![Live Interactive App] (https://croatanviewer-9hzhbkaqwtqxw8hzpjrlff.streamlit.app/)**
----
-
-## Screenshots
-![Treemap](data/processed/treemap_zones.png)
-![Connectivity](data/processed/habitat_network.png)
-![Height_Map](data/processed/canopy_height.png)
-
+**[Live Interactive App] (https://croatanviewer-9hzhbkaqwtqxw8hzpjrlff.streamlit.app/)**
 ---
 
 ## Cartographic & Analytical Layers
@@ -45,3 +37,12 @@ data/processed/croatan.duckdb  (Indexed tables: forest_stands, stand_connectivit
           │
           ▼
 app.py (Streamlit + Folium)    ──► Cached vector/raster layers, custom z-index panes, live click inspector
+
+```
+---
+## Screenshots
+![Treemap](data/processed/treemap_zones.png)
+![Connectivity](data/processed/habitat_network.png)
+![Height_Map](data/processed/canopy_height.png)
+
+
