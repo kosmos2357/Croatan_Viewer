@@ -3,6 +3,9 @@
 An interactive web-GIS application built with **Python, DuckDB Spatial, GeoPandas, Rasterio, and Streamlit** that integrates authoritative U.S. Forest Service (USFS) vector and raster datasets, USGS hydrography, and iNaturalist biodiversity records across Croatan National Forest in eastern North Carolina.
 
 ---
+## Link to Demo Site
+**[Live Interactive App] (https://croatanviewer-9hzhbkaqwtqxw8hzpjrlff.streamlit.app/)**
+---
 ## Requirements
 1. python 3.12.3
 2. uv 0.11.21
@@ -10,7 +13,7 @@ An interactive web-GIS application built with **Python, DuckDB Spatial, GeoPanda
 ---
 ## Setup & Build Instructions
 
-### 1. Quick Start (Run with Pre-Built Spatial Artifacts)
+1. Quick Start (Run with Pre-Built Spatial Artifacts)
 The repository includes the pre-indexed `data/processed/croatan.duckdb` database and reprojected raster overlays so the app launches immediately without downloading raw GIS datasets:
 
 ```bash
@@ -18,24 +21,21 @@ The repository includes the pre-indexed `data/processed/croatan.duckdb` database
 git clone https://github.com/kosmos2357/Croatan_Viewer.git
 cd croatan_viewer
 ```
-## Install dependencies into an isolated virtual environment via uv
+2. Install dependencies into an isolated virtual environment via uv
 uv sync
 
-## Launch the interactive Streamlit viewer
+3. Launch the interactive Streamlit viewer
 uv run streamlit run app.py
----
-## Link to Demo Site
-**[Live Interactive App] (https://croatanviewer-9hzhbkaqwtqxw8hzpjrlff.streamlit.app/)**
 ---
 
 ## Manual build instructions 
-## Stage 1: Ingest USFS vector layers, USGS NHD hydrography, and iNaturalist records
+1. Stage 1: Ingest USFS vector layers, USGS NHD hydrography, and iNaturalist records
 uv run python build_db.py
 
-## Stage 2: Explode forest stands, compute 300 m connectivity graph (EPSG:32119), and export zone/network PNGs
+2. Stage 2: Explode forest stands, compute 300 m connectivity graph (EPSG:32119), and export zone/network PNGs
 uv run python build_network.py
 
-## Stage 3: Compute STANDHT & CANOPYPCT zonal statistics per stand and export canopy_height.png
+3. Stage 3: Compute STANDHT & CANOPYPCT zonal statistics per stand and export canopy_height.png
 uv run python process_canopy.py
 
 
